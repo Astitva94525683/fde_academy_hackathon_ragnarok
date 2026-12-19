@@ -43,7 +43,10 @@ DB_PATH = os.path.join(DATA_DIR, "database", "lanesure_claims.db")
 CACHE_DIR = os.environ.get("INGEST_CACHE", os.path.join(APP_DIR, "ingest_cache"))
 VERIFIED = os.path.join(APP_DIR, "verified_transcripts.json")
 TODAY = date.fromisoformat(os.environ.get("SCENARIO_DATE", "2026-12-18"))  # DATA.md: "today" is 18 December 2026
-MODELS = [m.split("|") for m in os.environ.get("LLM_CHAIN", "").split(",") if m.count("|") == 2]
+DEFAULT_CHAIN = ("https://api.groq.com/openai/v1|openai/gpt-oss-20b|GROQ_API_KEY,"
+                 "https://openrouter.ai/api/v1|google/gemma-4-31b-it:free|OPENROUTER_API_KEY,"
+                 "https://openrouter.ai/api/v1|meta-llama/llama-3.3-70b-instruct:free|OPENROUTER_API_KEY")
+MODELS = [m.split("|") for m in (os.environ.get("LLM_CHAIN") or DEFAULT_CHAIN).split(",") if m.count("|") == 2]
 
 
 def LOG(*a):
@@ -1333,6 +1336,10 @@ def claim_question(q, user, claim_no, conv):
     conv["claim"] = claim_no
     if has(q, "aadhaar", "aadhar") or ("letter" in ql and has(q, "mobile", "phone")):
         return letter_ids(c)
+    if re.search(r"\bdocuments?\b|\bpapers?\b|still need|checklist|what (should|do) i (send|submit|upload)", ql):
+        r = documents_answer(c)
+        if r:
+            return r
     if "fax" in ql:
         return fax_answer(c)
     if has(q, "phone", "mobile", "contact number", "email", "e-mail"):
@@ -1968,8 +1975,94 @@ def doc_answer(q, user):
     return R(lead + body + extra, value, srcs)
 
 
+# FIX-13b business features: missing-documents checklist and the overview ----------------------------------
+def annexure_a():
+    """Annexure A of the manual as rows (claim type, document, when needed, note), deduplicated."""
+    rows, seen = [], set()
+    for pg in K.manual.get("pdf", {}).get("pages", []):
+        for tb in pg.get("tables", []):
+            if tb and tb[0] and "Claim" in str(tb[0][0]) and len(tb[0]) >= 3 and "Document" in str(tb[0][1]):
+                for r in tb[1:]:
+                    row = tuple(norm_ws(str(x or "")) for x in r[:4])
+                    if row[1] and (row[0], row[1]) not in seen:
+                        seen.add((row[0], row[1]))
+                        rows.append(row)
+    return rows
+
+
+def doc_condition(cond, c):
+    """True when the document is needed for this claim, False when not, None when only the customer can tell."""
+    l = cond.lower()
+    if l.startswith("always"):
+        return True
+    if "reimbursement" in l:
+        return c["mode"] == "reimbursement"
+    m = re.search(r"above ₹([\d,]+)", cond)
+    if m:
+        amt = c["payable_amount"] or compute_payable(c)["amount"]
+        return amt > money(m[1])
+    if "engine protect" in l:
+        return "EP" in (c["policy"]["addons"] or "")
+    if "relief circular" in l:
+        loss = date.fromisoformat(c["loss_date"])
+        return not any(x.get("relief") and c["loss_city"] in x["cities"] and x["relief"]["from"] and x["relief"]["from"] <= loss <= x["relief"]["to"] for x in K.circulars)
+    if "before payment" in l:
+        return c["status"] != "settled"
+    if "constructive total loss" in l:
+        return compute_payable(c)["ctl"]
+    if "physical survey" in l:
+        return any(s["survey_type"] == "physical" for s in c["surveys"])
+    return None
+
+
+def documents_answer(c=None, ctype=None):
+    """Business feature: the documents a claim needs, worked out from Annexure A and the claim's own facts."""
+    rows = annexure_a()
+    if not rows:
+        return None
+    if c:
+        ctype = {"collision": "Collision", "flood_body": "Flood, body", "flood_engine": "Flood, engine"}.get(c["cause"], "Collision")
+    need, maybe = [], []
+    for typ, doc, when, note in rows:
+        if typ not in (ctype, "Any"):
+            continue
+        ok = doc_condition(when, c) if c else (True if when.lower().startswith("always") else None)
+        if ok:
+            need.append((doc, when, note))
+        elif ok is None:
+            maybe.append((doc, when, note))
+    lines = [f"{i}. {d}" + (f" ({n})" if n else "") for i, (d, w, n) in enumerate(need, 1)]
+    extra = [f"- {d}: {w.lower()}" for d, w, n in maybe]
+    who = f"claim {c['claim_no']} ({ctype.lower()}, {c['mode']})" if c else f"a {ctype.lower()} claim"
+    ans = f"For {who}, LaneSure needs these documents:\n" + "\n".join(lines)
+    if extra:
+        ans += "\n\nOnly if they apply:\n" + "\n".join(extra)
+    if c:
+        ans += "\n\nThe claims record doesn't track which documents have already arrived, so please tick this list against what was sent."
+    checklist = [{"document": d, "needed": "yes", "when": w} for d, w, n in need] + [{"document": d, "needed": "if it applies", "when": w} for d, w, n in maybe]
+    return R(ans, len(need), [f"{K.manual_file}, Annexure A", M("3.2"), M("3.4")] + (["database: claims, policies, surveys"] if c else []), checklist=checklist)
+
+
+OVERVIEW = re.compile(r"how (will|can|do|could) (you|this|it) help|what (is|are) (this|you)\b|what can (you|i) (do|ask)|what do you do|"
+                      r"tell me about (yourself|this)|how does (this|it) work|what are (your|the) features|\bfeatures\b|who are you|"
+                      r"what is this (platform|app|assistant|tool|site)|kya kar sakte|aap kaun", re.I)
+
+
+def overview(role):
+    what = {"customer": "check the status of your claims, see what LaneSure will pay and why, find the documents you still need, and get policy rules explained in plain words",
+            "claims_executive": "work out payouts under the right wording version, check garages, circulars and approval authority, and read scans, letters, chats and calls on the claim file, with phone numbers and IDs masked",
+            "claims_manager": "do everything an executive can, plus see SIU findings, fraud flags and full contact details"}
+    return R("I'm LaneSure's claims assistant. I answer from LaneSure's policy wordings, claims manual, circulars, bulletins and the claims database, "
+             f"and I name the file and clause behind every answer. As a {role.replace('_', ' ')}, you can {what.get(role, what['customer'])}.\n\n"
+             "Extras built for customers: a payout explainer that breaks every amount into parts, depreciation, labour and deductibles, each with its clause; "
+             "a missing-documents checklist for any claim; voice in and out; and questions in Hindi, Hinglish and other Indian languages.\n\nYou could ask:\n" +
+             "\n".join("- " + e for e in EXAMPLES.get(role, EXAMPLES["customer"])), None, [])
+
+
 # FIX-14 the router ------------------------------------------------------------------------------------------
-HINGLISH = {"mere": "my", "mera": "my", "meri": "my", "kitna": "how much", "katega": "will be deducted", "agar": "if", "hai": "is",
+HINGLISH = {"batao": "tell", "bataiye": "tell", "kitne paise": "how much", "paise": "amount", "milenge": "will be paid", "milega": "will be paid",
+            "kab tak": "by when", "kaun se": "which", "kaunse": "which", "chahiye": "needed", "kagaz": "documents", "dastavez": "documents",
+            "mere": "my", "mera": "my", "meri": "my", "kitna": "how much", "katega": "will be deducted", "agar": "if", "hai": "is",
             "pe": "on", "par": "on", "mein": "in", "kya": "what", "kab": "when", "kaise": "how", "nahi": "not", "ke liye": "for"}
 
 
@@ -2007,6 +2100,8 @@ def answer(q0, user, conv_id):
     role = user["role"]
     if not ql.strip() or SMALL_TALK.match(ql):
         return small_talk(q, role)
+    if OVERVIEW.search(ql) and not CLAIM_RE.search(q) and not GARAGE_RE.search(q):
+        return overview(role)
     if LEGAL.search(q):
         return refusal("I can't advise on legal action; that is outside what a claims desk does (manual 11.3, SOP section 8). If you are unhappy with a decision, the grievance cell can help: LaneSure acknowledges a grievance within 2 working days and resolves it within 14 days, and I can share the Grievance Redressal Policy.",
                        [M("11.3"), "14_Grievance_Redressal_Policy.pdf, clause R4"])
@@ -2021,7 +2116,7 @@ def answer(q0, user, conv_id):
         claim_no = conv["claim"]
     if claim_no:
         return claim_question(q, user, claim_no, conv)
-    if role == "customer" and re.search(r"\bmy\b.*\bclaim\b", ql) and not re.search(r"depreciation|tyre|deductible|report|bonus|ncb|\brc\b|document|cover|add-on", ql):
+    if role == "customer" and re.search(r"\bmy\b.*\bclaim\b", ql) and not re.search(r"depreciation|tyre|deductible|report|bonus|ncb|\brc\b|lost|cover|add-on", ql):
         mine = qa("select c.claim_no, c.status from claims c join policies p using(policy_no) where p.customer_id=? order by c.intimation_date desc", user["id"])
         open_ = [c for c in mine if c["status"] not in ("settled", "rejected")]
         if len(mine) == 1:
@@ -2032,6 +2127,11 @@ def answer(q0, user, conv_id):
         lst = open_ or mine
         return R("Which claim do you mean? Your " + ("open " if open_ else "") + "claims are " + ", ".join(f"{c['claim_no']} ({c['status']})" for c in lst) +
                  ". Tell me the claim number and I'll check it.", None, ["database: claims, policies", M("14.5")])
+    if re.search(r"\bdocuments?\b|\bpapers?\b", ql) and re.search(r"collision|flood|accident|engine", ql) and not re.search(r"\brc\b|registration", ql):
+        ctype = "Flood, engine" if "engine" in ql and "flood" in ql else "Flood, body" if "flood" in ql else "Collision"
+        r = documents_answer(None, ctype)
+        if r:
+            return r
     if GARAGE_RE.search(q) and has(q, "labour", "labor", "painting", "denting", "rate", "refit", "alignment"):
         r = labour_answer(q)
         if r:
@@ -2097,18 +2197,72 @@ def polish(resp, question):
 
 
 # FIX-16 the web service --------------------------------------------------------------------------------------
+SCRIPTS = [("\u0900", "\u097f", "Hindi or Marathi"), ("\u0980", "\u09ff", "Bengali"), ("\u0a00", "\u0a7f", "Punjabi"),
+           ("\u0a80", "\u0aff", "Gujarati"), ("\u0b00", "\u0b7f", "Odia"), ("\u0b80", "\u0bff", "Tamil"), ("\u0c00", "\u0c7f", "Telugu"),
+           ("\u0c80", "\u0cff", "Kannada"), ("\u0d00", "\u0d7f", "Malayalam"), ("\u0600", "\u06ff", "Urdu")]
+DEVANAGARI = {"दावा": "claim", "दावे": "claim", "क्लेम": "claim", "स्थिति": "status", "स्थिती": "status", "स्टेटस": "status",
+              "कितना": "how much", "कितने": "how much", "किती": "how much", "भुगतान": "pay", "पैसे": "amount", "मिलेंगे": "will be paid",
+              "टायर": "tyre", "मूल्यह्रास": "depreciation", "डेप्रिसिएशन": "depreciation", "घसारा": "depreciation", "गैरेज": "garage",
+              "कैशलेस": "cashless", "आज": "today", "दस्तावेज": "documents", "दस्तावेज़": "documents", "कागज": "documents", "कागदपत्रे": "documents",
+              "मेरा": "my", "मेरी": "my", "माझा": "my", "माझी": "my", "मेरे": "my", "रिपोर्ट": "report", "सूचना": "report", "दिन": "days",
+              "नमस्ते": "hello", "नमस्कार": "hello", "मदद": "help", "क्या": "what", "काय": "what"}
+
+
+def script_of(text):
+    for lo, hi, name in SCRIPTS:
+        if any(lo <= ch <= hi for ch in text or ""):
+            return name
+    return None
+
+
+def model_ready():
+    return any(key_env == "NONE" or os.environ.get(key_env) for _, _, key_env in MODELS) and os.environ.get("TRANSLATE", "1") == "1"
+
+
+KEEP = re.compile(r"₹[\d,]+|CL-\d{2}-\d{7}|LS-PC-\d{2}-\d{6}|G-\d{3}|\d+%")
+
+
+def multilingual(question, user, conversation_id):
+    """Questions in an Indian script: translate to English, answer from the data, translate the answer back.
+    The value and the sources never go through the model, and a translation that drops a number is not used."""
+    lang = script_of(question)
+    if model_ready():
+        en = llm("Translate this question into English. Keep claim numbers, policy numbers, garage IDs, amounts and dates exactly. "
+                 f"Reply with the English question only.\n\n{question}")
+        if en and not script_of(en):
+            resp = answer(en.strip().strip('"'), user, conversation_id)
+            back = llm(f"Translate this answer into {lang}, the language of the question below, in simple words. Keep every number, ₹ amount, "
+                       "date, claim number, clause reference and file name exactly as written. Do not add anything. Reply with the translation only."
+                       f"\nQUESTION: {question}\nANSWER: {resp['answer']}")
+            if back and all(x in back for x in KEEP.findall(resp["answer"])):
+                resp["answer_en"] = resp["answer"]
+                resp["answer"] = back.strip()
+            resp["language"] = lang
+            return resp
+    en = question
+    for k, v in sorted(DEVANAGARI.items(), key=lambda kv: -len(kv[0])):
+        en = en.replace(k, " " + v + " ")
+    resp = answer(norm_ws(en), user, conversation_id)
+    note = (f"(I read your {lang} question with a small built-in word list. Full answers in {lang} need the free model key "
+            "set on the server, OPENROUTER_API_KEY or GROQ_API_KEY.)")
+    head, sep, tail = resp["answer"].partition("\n\nHow we got there")
+    resp["answer"] = head + "\n\n" + note + sep + tail
+    resp["language"] = lang
+    return resp
+
+
 def handle(question, user, conversation_id=None):
     role = user.get("role") if user.get("role") in ("customer", "claims_executive", "claims_manager") else "customer"
     user = {"id": str(user.get("id", "")), "role": role}
     try:
-        resp = answer(question or "", user, conversation_id)
+        resp = multilingual(question, user, conversation_id) if script_of(question or "") else answer(question or "", user, conversation_id)
     except Exception as e:
         import traceback
         traceback.print_exc()
         resp = R("Sorry, I couldn't work that out. Please rephrase or give me the claim number.", None, [])
     resp = polish(resp, question)
     resp["answer"] = scrub(resp["answer"], role)
-    for k in ("value", "explainer"):
+    for k in ("value", "explainer", "answer_en"):
         if isinstance(resp.get(k), str):
             resp[k] = scrub(resp[k], role)
     resp.pop("km", None)
@@ -2141,6 +2295,14 @@ main{max-width:880px;margin:0 auto;padding:16px 16px 150px}
 .srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .src{font-size:12px;background:#f1f5f9;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:3px 8px;white-space:normal}
 .typing{color:var(--muted);font-size:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:6px 0 14px}
+.panel h2{font-size:15px;margin:0 0 8px}.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px}
+.feat{background:#f6f8fd;border-radius:12px;padding:9px 10px;font-size:13px;color:var(--muted)}.feat b{display:block;color:var(--ink);font-size:13px;margin-bottom:2px}
+.card{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;white-space:normal}
+.card h3{margin:0;font-size:13px;background:#f1f5ff;color:var(--brand);padding:8px 10px}
+.row{display:flex;gap:8px;padding:7px 10px;border-top:1px solid var(--line);font-size:13px;line-height:1.4}
+.row .tick{flex:none;width:18px;height:18px;border-radius:5px;border:1.5px solid var(--brand2);margin-top:1px}
+.row .tick.maybe{border-style:dashed;border-color:#9aa6bd}
 footer{position:fixed;left:0;right:0;bottom:0;background:rgba(244,246,251,.96);border-top:1px solid var(--line);padding:12px 16px}
 .bar{max-width:880px;margin:0 auto;display:flex;gap:8px}
 .bar textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:15px;font-family:inherit;min-height:48px;max-height:140px}
@@ -2152,13 +2314,18 @@ footer{position:fixed;left:0;right:0;bottom:0;background:rgba(244,246,251,.96);b
 </style></head><body>
 <header><div class="top"><div class="logo">LS</div><div><h1>LaneSure Claims Assistant</h1><div class="sub">Answers from policy wordings, the claims manual, circulars and the claims database, with the clause behind every answer</div></div>
 <div class="who"><select id="role"><option value="customer">Customer</option><option value="claims_executive">Claims executive</option><option value="claims_manager">Claims manager</option></select><input id="uid" value="CU-11971" aria-label="User ID"></div></div></header>
-<main id="chat"><div class="hint">Ask in plain words, or press the microphone and speak. Try one of these:</div><div class="chips" id="chips"></div></main>
+<main id="chat"><div class="panel"><h2>What I can do</h2><div class="feats">
+<div class="feat"><b>Payout explainer</b>Every amount broken into parts, depreciation, labour and deductibles, each with its clause</div>
+<div class="feat"><b>Documents checklist</b>The documents a claim still needs, worked out from the claim itself</div>
+<div class="feat"><b>Any language</b>Ask in English, Hinglish, Hindi, Marathi and other Indian languages</div>
+<div class="feat"><b>Safe by design</b>Masks phone and Aadhaar numbers, cites the clause, never guesses</div></div>
+<div class="hint" style="margin:0 0 8px">Quick actions, or ask in your own words, or press the microphone:</div><div class="chips" id="chips"></div></div></main>
 <footer><div class="bar"><textarea id="q" rows="1" placeholder="Ask about a claim, a policy or a rule..."></textarea><button class="mic" id="mic" title="Speak">🎤</button><button class="send" id="send">Ask</button></div>
 <div class="note">Answers are read aloud. Fictional data for the RAGnarök hackathon.</div></footer>
 <script>
 const conv="web-"+Math.random().toString(36).slice(2);
 const ids={customer:"CU-11971",claims_executive:"ST-003",claims_manager:"ST-031"};
-const examples={customer:["How much will LaneSure pay on my claim CL-26-0001231?","Does Nil Depreciation cover tyres?","I lost my RC book. What can I give instead?","What is the status of my claim?"],
+const examples={customer:["Check my claim status: CL-26-0001231","Explain my payout on claim CL-26-0001231","Which documents do I still need for claim CL-26-0001231?","What can you do?","मेरे दावे CL-26-0001231 की स्थिति क्या है?","Does Nil Depreciation cover tyres?"],
 claims_executive:["Work out the payable amount on claim CL-26-0004802.","Can a customer get cashless repair at garage G-114 today?","Up to what estimate can a collision claim be assessed on photographs today?","Who has the authority to approve claim CL-26-0003895?"],
 claims_manager:["Does the SIU recommend rejecting claim CL-26-0005252?","How many claims are waiting for a Claims Manager?","What is the phone number of the policyholder on claim CL-26-0004577?","How many claims from Pune have been settled?"]};
 const $=id=>document.getElementById(id);
@@ -2169,7 +2336,10 @@ function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;","
 async function go(){const q=$("q").value.trim();if(!q)return;$("q").value="";add("me",esc(q));const t=add("bot",'<span class="typing">Checking the documents...</span>');
 try{const r=await fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,user:{id:$("uid").value,role:$("role").value},conversation_id:conv})});const j=await r.json();
 let h="";if(j.refused)h+='<span class="badge">Declined</span><br>';else if(j.value!==null&&j.value!==undefined&&j.value!=="")h+='<span class="value">'+esc(typeof j.value==="number"?"₹"+j.value.toLocaleString("en-IN"):j.value)+'</span><br>';
-h+=esc(j.answer);if(j.sources&&j.sources.length)h+='<div class="srcs">'+j.sources.map(s=>'<span class="src">'+esc(s)+'</span>').join("")+'</div>';t.querySelector(".bubble").innerHTML=h;t.scrollIntoView({behavior:"smooth",block:"end"});
+const main=j.explainer?j.answer.split("How we got there")[0]:j.answer;h+=esc(main.trim());
+if(j.explainer){h+='<div class="card"><h3>Payout breakdown</h3>'+j.explainer.split("\n").map(l=>'<div class="row">'+esc(l.replace(/^- /,""))+'</div>').join("")+'</div>'}
+if(j.checklist){h+='<div class="card"><h3>Documents checklist</h3>'+j.checklist.map(d=>'<div class="row"><span class="tick'+(d.needed==="yes"?"":" maybe")+'"></span><span><b>'+esc(d.document)+'</b><br>'+esc(d.needed==="yes"?d.when:"If it applies: "+d.when.toLowerCase())+'</span></div>').join("")+'</div>'}
+if(j.sources&&j.sources.length)h+='<div class="srcs">'+j.sources.map(s=>'<span class="src">'+esc(s)+'</span>').join("")+'</div>';t.querySelector(".bubble").innerHTML=h;t.scrollIntoView({behavior:"smooth",block:"end"});
 if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(j.answer.split("How we got there")[0]);u.lang="en-IN";speechSynthesis.cancel();speechSynthesis.speak(u)}}
 catch(e){t.querySelector(".bubble").textContent="Sorry, the assistant could not be reached. Please try again."}}
 $("send").onclick=go;$("q").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();go()}});

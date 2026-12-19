@@ -25,9 +25,14 @@ An assistant for LaneSure's own-damage claims desk: customers and staff ask in p
 - **Reads the messy data room.** Scanned circulars, a handwritten field note, a chat screenshot, a recorded call, a password-protected SIU file, a Word file with tracked changes and a spreadsheet whose numbers are formulas on a hidden sheet all feed answers. "Who approves claim CL-26-0003895?" answers Claims Manager, because a scanned circular lowered the executive limit for flood claims in Region West-3.
 - **Knows which rule is in force.** It reads chains of circulars, withdrawn and proposed endorsements, and bulletins that suspend and reinstate garages, and it lets the wording beat the FAQ and the manual. "Up to what estimate can a collision claim be assessed on photographs today?" gives ₹60,000 and shows the chain: ₹50,000, then ₹75,000 (withdrawn), then ₹60,000.
 
-## Business feature: the payout explainer
+## Business features (cut cost, raise customer satisfaction)
 
-Most claim complaints come from customers who don't understand why they were paid less than the garage bill. Every payable answer carries a plain-words breakdown, also returned in the `explainer` field: each part with its depreciation rate and the reason, labour, consumables, deductibles and any total-loss rule, each with its clause. It is built on the calculator, so it costs nothing extra, it respects role masking, and the voice page reads it out. It should cut "why was I paid less" calls and raise customer satisfaction.
+Both show as cards on the web page, and the page's "What I can do" panel has quick actions for them.
+
+- **Payout explainer.** Most claim complaints come from customers who don't understand why they were paid less than the garage bill. Every payout answer carries a breakdown card (also the `explainer` field): each part with its depreciation rate and why, labour, consumables, deductibles and any total-loss rule, each with its clause. It reuses the calculator, so it is exact and costs nothing extra. Fewer "why was I paid less" calls.
+- **Missing-documents checklist.** "Which documents do I still need for claim CL-26-0001231?" returns a checklist card worked out from the manual's Annexure A and the claim itself: claim type, cashless or reimbursement, amount above ₹1,00,000 for KYC, Engine Protect, total loss, physical survey, and whether a relief circular covers the city. Fewer back-and-forth calls, faster settlement.
+- **Any language.** Questions in Hindi, Marathi, Tamil, Bengali and other Indian scripts are translated to English, answered from the data, and translated back; the value and the sources never pass through the model, and a translation that drops a number is thrown away. Hinglish works with no key. Full translation uses the free model key (`OPENROUTER_API_KEY` or `GROQ_API_KEY`) if it is set on the server; without one, a small built-in word list still handles common Hindi and Marathi questions.
+- **Overview.** "How will you help me?" or "What is this platform?" gets a short intro for the asker's role with example questions, and "hi" gets a friendly reply.
 
 ## How it works
 

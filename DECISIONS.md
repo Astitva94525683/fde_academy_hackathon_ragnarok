@@ -39,3 +39,9 @@
 - **Context:** customers complain most about being paid less than the garage bill. Asked for one feature that cuts cost or lifts satisfaction, the payout explainer came first.
 - **Chosen because:** it reuses the calculator, so it is exact and free, and each line names its clause (depreciation by material and age, labour never depreciated, consumables, deductibles, total loss). It is in the answer and in an `explainer` field, and the voice page reads it out.
 - **Revisit when:** customer satisfaction data shows which lines people still call about.
+
+## Decision 7 (business): a missing-documents checklist, and answers in the customer's language
+- **Context:** after the live test, the next biggest cost on a claims desk is chasing documents, and many customers ask in Hindi, Marathi or Hinglish.
+- **Chosen because:** the checklist is built from Annexure A of the manual plus the claim's own record, so it needs no new data and stays right when the annexure changes. For languages, the model only translates the question in and the answer out; the value and sources are computed in English from the data, and a translation that loses a number, amount or claim number is discarded. Without a key, Hinglish and a built-in Hindi and Marathi word list still work.
+- **Trade-off:** the claims database doesn't record which documents have arrived, so the checklist lists what a claim needs rather than what is missing; full translation needs a free model key on the server.
+- **Revisit when:** the claims system records received documents; the checklist would then tick them off.
