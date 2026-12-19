@@ -7,5 +7,4 @@ pymupdf
 rank-bm25
 openpyxl
 rapidocr-onnxruntime
-pocketsphinx
 openai

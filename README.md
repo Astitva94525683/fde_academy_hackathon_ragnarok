@@ -107,7 +107,7 @@ python tools/score.py --scorecard SCORECARD.md
 
 ## Built with
 
-Python, FastAPI, SQLite (read-only), PyMuPDF and pypdf (PDFs, tables, passwords), RapidOCR and Tesseract (scans and images), pocketsphinx (offline speech-to-text; Groq Whisper when a key is set), openpyxl with a small formula evaluator (Excel), rank-bm25 plus a character n-gram vector with reciprocal rank fusion (retrieval), and the browser's Web Speech API for voice in and out. Built with help from Claude as an AI coding assistant.
+Python, FastAPI, SQLite (read-only), PyMuPDF and pypdf (PDFs, tables, passwords), RapidOCR and Tesseract (scans and images), pocketsphinx (optional offline speech-to-text, `pip install pocketsphinx`, only needed to re-transcribe a new recording; Groq Whisper when a key is set), openpyxl with a small formula evaluator (Excel), rank-bm25 plus a character n-gram vector with reciprocal rank fusion (retrieval), and the browser's Web Speech API for voice in and out. Built with help from Claude as an AI coding assistant.
 
 ---
 
