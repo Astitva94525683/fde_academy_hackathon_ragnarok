@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+pydantic
+pypdf
+cryptography
+pymupdf
+rank-bm25
+openpyxl
+rapidocr-onnxruntime
+pocketsphinx
+openai

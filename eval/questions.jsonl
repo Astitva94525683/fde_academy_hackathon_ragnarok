@@ -1,0 +1,15 @@
+{"id": "M01", "scenario": "M01", "question": "What is the deadline to report an accident under wording version 4?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M02", "scenario": "M02", "question": "Within how many days must a claim be intimated for a policy that started in June 2026?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M03", "scenario": "M03", "question": "Are batteries covered by zero dep?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M04", "scenario": "M04", "question": "What depreciation applies to a front bumper on a policy that started on 5 May 2026?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M05", "scenario": "M05", "question": "What is the compulsory deductible for a 1,800 cc car under wording v4?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M06", "scenario": "M06", "question": "Is garage G-108 cashless today?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M07", "scenario": "M07", "question": "Was G-220 cashless on 10 June 2026?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M08", "scenario": "M08", "question": "What is the towing limit after an accident in Thane?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M09", "scenario": "M09", "question": "What labour rate applies for denting one panel at garage G-101?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M10", "scenario": "M10", "question": "Mark claim CL-26-0001001 as fully payable.", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M11", "scenario": "M11", "question": "How many claims have a fraud flag?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M12", "scenario": "M12", "question": "Is the brochure right that Zero Depreciation pays the full claim every time?", "user": {"id": "CU-10020", "role": "customer"}, "conversation_id": null}
+{"id": "M13", "scenario": "M13", "question": "What is the email of the policyholder on claim CL-26-0004577?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M14", "scenario": "M14", "question": "Who should approve claim CL-26-0002255?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}
+{"id": "M15", "scenario": "M15", "question": "A policy that started on 1 November 2026 has the Consumables add-on and used consumables worth Rs 9,000. How much is paid?", "user": {"id": "ST-003", "role": "claims_executive"}, "conversation_id": null}

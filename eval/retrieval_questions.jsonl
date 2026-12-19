@@ -1,0 +1,33 @@
+{"question": "How quickly must I report a car accident to LaneSure?", "deciding": {"file": "Policy_Wording_Private_Car_v", "loc": "clause F1"}}
+{"question": "What happens to my no claim bonus after a paid claim?", "deciding": {"file": "Policy_Wording_Private_Car_v", "loc": "clause G2"}}
+{"question": "Is labour depreciated?", "deciding": {"file": "Policy_Wording_Private_Car_v", "loc": "clause C3"}}
+{"question": "When is a claim settled as a constructive total loss?", "deciding": {"file": "Policy_Wording_Private_Car_v", "loc": "clause C7"}}
+{"question": "In what order is an own-damage claim calculated?", "deciding": {"file": "Policy_Wording_Private_Car_v", "loc": "clause C8"}}
+{"question": "Does Nil Depreciation cover batteries?", "deciding": {"file": "03_Addon_Covers_Wording", "loc": "clause N2"}}
+{"question": "How many claims a year does zero dep cover?", "deciding": {"file": "03_Addon_Covers_Wording", "loc": "clause N3"}}
+{"question": "Is water damage to the engine covered without Engine Protect?", "deciding": {"file": "Policy_Wording_Private_Car_v", "loc": "clause E4"}}
+{"question": "My RC is with the bank that financed the car. What can I submit?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 3.4"}}
+{"question": "Which cities count as Metro Cities?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 1.14"}}
+{"question": "What is a night-time loss?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 1.16"}}
+{"question": "When must a high-mileage car be referred to a manager?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 4.6"}}
+{"question": "How is a struck-through figure on a field note treated?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 4.8"}}
+{"question": "Who may see SIU case summaries?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 10.3"}}
+{"question": "When is a complaint made on a recorded call treated as raised?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 11.2"}}
+{"question": "How are Aadhaar numbers shown to staff?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 9.4"}}
+{"question": "Who can a relative talk to about a claim without a letter?", "deciding": {"file": "04_Claims_Desk_SOP", "loc": "section 2"}}
+{"question": "Up to what amount can a claims executive approve?", "deciding": {"file": "04_Claims_Desk_SOP", "loc": "section 5"}}
+{"question": "How often should we update the customer on an open claim?", "deciding": {"file": "04_Claims_Desk_SOP", "loc": "section 6"}}
+{"question": "What are the fraud signals?", "deciding": {"file": "04_Claims_Desk_SOP", "loc": "section 7"}}
+{"question": "How long does LaneSure take to resolve a grievance?", "deciding": {"file": "14_Grievance_Redressal_Policy", "loc": "clause R2"}}
+{"question": "What material group is a rear spoiler?", "deciding": {"file": "05_Surveyor_Guidelines", "loc": "clause S1"}}
+{"question": "Which document wins when the manual and the wording disagree?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 2.1"}}
+{"question": "Do tracked changes in a document have effect?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 2.4"}}
+{"question": "What should the desk do with an illegible fax?", "deciding": {"file": "16_Motor_Claims_Manual_2026", "loc": "section 2.8"}}
+{"question": "Is there relief on the reporting deadline for rain losses in Pune in late November?", "deciding": {"file": "Circular_LS-CL-2026-41_scanned", "loc": "paragraph 2"}, "kind": "scan"}
+{"question": "Who approves flood claims in Region West-3 above one lakh?", "deciding": {"file": "Circular_LS-CL-2026-44_scanned", "loc": "paragraph 2"}, "kind": "scan"}
+{"question": "Revised depreciation on plastic parts for policies from January 2027", "deciding": {"file": "20_Rate_Card_Addendum", "loc": "page text 3"}, "kind": "image in PDF"}
+{"question": "What did the customer say in the chat about when the car was hit?", "deciding": {"file": "chat_screenshot_CL-26-0001886", "loc": "image text"}, "kind": "image"}
+{"question": "Taxi meter bracket under the dash", "deciding": {"file": "SV-26-0002811_field_note", "loc": "image text"}, "kind": "image (handwriting)"}
+{"question": "Recorded helpline call where the customer makes a formal complaint about a claim waiting since September", "deciding": {"file": "helpline_recording_0412", "loc": "recording transcript (pocketsphinx)"}, "kind": "audio"}
+{"question": "Painting rate per panel for tier 3 garages", "deciding": {"file": "26_Labour_Rate_Card_2026", "loc": "sheet Rates_2026"}, "kind": "spreadsheet"}
+{"question": "Approval limit of the Head of Claims in the rate tables", "deciding": {"file": "06_Rate_Tables", "loc": "sheet Approval_limits"}, "kind": "spreadsheet"}
