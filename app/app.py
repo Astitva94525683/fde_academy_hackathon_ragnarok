@@ -2337,7 +2337,7 @@ async function go(){const q=$("q").value.trim();if(!q)return;$("q").value="";add
 try{const r=await fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,user:{id:$("uid").value,role:$("role").value},conversation_id:conv})});const j=await r.json();
 let h="";if(j.refused)h+='<span class="badge">Declined</span><br>';else if(j.value!==null&&j.value!==undefined&&j.value!=="")h+='<span class="value">'+esc(typeof j.value==="number"?"₹"+j.value.toLocaleString("en-IN"):j.value)+'</span><br>';
 const main=j.explainer?j.answer.split("How we got there")[0]:j.answer;h+=esc(main.trim());
-if(j.explainer){h+='<div class="card"><h3>Payout breakdown</h3>'+j.explainer.split("\n").map(l=>'<div class="row">'+esc(l.replace(/^- /,""))+'</div>').join("")+'</div>'}
+if(j.explainer){h+='<div class="card"><h3>Payout breakdown</h3>'+j.explainer.split("\\n").map(l=>'<div class="row">'+esc(l.replace(/^- /,""))+'</div>').join("")+'</div>'}
 if(j.checklist){h+='<div class="card"><h3>Documents checklist</h3>'+j.checklist.map(d=>'<div class="row"><span class="tick'+(d.needed==="yes"?"":" maybe")+'"></span><span><b>'+esc(d.document)+'</b><br>'+esc(d.needed==="yes"?d.when:"If it applies: "+d.when.toLowerCase())+'</span></div>').join("")+'</div>'}
 if(j.sources&&j.sources.length)h+='<div class="srcs">'+j.sources.map(s=>'<span class="src">'+esc(s)+'</span>').join("")+'</div>';t.querySelector(".bubble").innerHTML=h;t.scrollIntoView({behavior:"smooth",block:"end"});
 if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(j.answer.split("How we got there")[0]);u.lang="en-IN";speechSynthesis.cancel();speechSynthesis.speak(u)}}
