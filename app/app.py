@@ -1,6 +1,6 @@
 """LaneSure claims-desk assistant for RAGnarök (single file, FIX-numbered sections).
 
-POST /ask follows hackathon/API.md. GET / is a small voice page (browser speech in and out).
+POST /ask follows hackathon/API.md. GET / is a small chat page with browser speech, plus optional live voice through LiveKit (FIX-17).
 
 Design in one breath: every file in the data room is ingested by type (text PDF, scanned PDF and images through
 two OCR engines, WAV through offline speech-to-text, protected PDF with a password found in the data room,
@@ -15,6 +15,7 @@ Run:   pip install -r app/requirements.txt && python app/app.py        (serves h
 Build the ingest cache once (optional, startup does it if missing):  python app/app.py --ingest
 """
 # FIX-01 imports and settings ------------------------------------------------------------------------------
+import asyncio
 import calendar
 import glob
 import hashlib
@@ -2309,6 +2310,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:rgba(244,246,251,.96);b
 .bar button{border:0;border-radius:14px;padding:0 16px;font-size:15px;font-weight:600;cursor:pointer}
 .send{background:var(--brand);color:#fff}.mic{background:#fff;border:1px solid var(--line)!important;color:var(--ink)}
 .mic.on{background:#fdecea;color:var(--warn)}
+.live{background:var(--brand2);color:#fff}.live.on{background:var(--warn)}
 .note{max-width:880px;margin:6px auto 0;font-size:12px;color:var(--muted)}
 @media (max-width:600px){.who{margin-left:0;width:100%}.who select{flex:1}.bubble{max-width:95%}h1{font-size:17px}}
 </style></head><body>
@@ -2320,7 +2322,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:rgba(244,246,251,.96);b
 <div class="feat"><b>Any language</b>Ask in English, Hinglish, Hindi, Marathi and other Indian languages</div>
 <div class="feat"><b>Safe by design</b>Masks phone and Aadhaar numbers, cites the clause, never guesses</div></div>
 <div class="hint" style="margin:0 0 8px">Quick actions, or ask in your own words, or press the microphone:</div><div class="chips" id="chips"></div></div></main>
-<footer><div class="bar"><textarea id="q" rows="1" placeholder="Ask about a claim, a policy or a rule..."></textarea><button class="mic" id="mic" title="Speak">🎤</button><button class="send" id="send">Ask</button></div>
+<footer><div class="bar"><textarea id="q" rows="1" placeholder="Ask about a claim, a policy or a rule..."></textarea><button class="mic" id="mic" title="Speak">🎤</button><button class="live" id="live" title="Talk live with LiveKit" style="display:none">Talk live</button><button class="send" id="send">Ask</button></div>
 <div class="note">Answers are read aloud. Fictional data for the RAGnarök hackathon.</div></footer>
 <script>
 const conv="web-"+Math.random().toString(36).slice(2);
@@ -2334,16 +2336,30 @@ $("role").onchange=()=>{$("uid").value=ids[$("role").value];chips()};chips();
 function add(cls,html){const m=document.createElement("div");m.className="msg "+cls;m.innerHTML='<div class="bubble">'+html+'</div>';$("chat").appendChild(m);m.scrollIntoView({behavior:"smooth",block:"end"});return m}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 async function go(){const q=$("q").value.trim();if(!q)return;$("q").value="";add("me",esc(q));const t=add("bot",'<span class="typing">Checking the documents...</span>');
-try{const r=await fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,user:{id:$("uid").value,role:$("role").value},conversation_id:conv})});const j=await r.json();
-let h="";if(j.refused)h+='<span class="badge">Declined</span><br>';else if(j.value!==null&&j.value!==undefined&&j.value!=="")h+='<span class="value">'+esc(typeof j.value==="number"?"₹"+j.value.toLocaleString("en-IN"):j.value)+'</span><br>';
+try{const r=await fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,user:{id:$("uid").value,role:$("role").value},conversation_id:conv})});show(await r.json(),t,true)}
+catch(e){t.querySelector(".bubble").textContent="Sorry, the assistant could not be reached. Please try again."}}
+function show(j,t,talk){let h="";if(j.refused)h+='<span class="badge">Declined</span><br>';else if(j.value!==null&&j.value!==undefined&&j.value!=="")h+='<span class="value">'+esc(typeof j.value==="number"?"₹"+j.value.toLocaleString("en-IN"):j.value)+'</span><br>';
 const main=j.explainer?j.answer.split("How we got there")[0]:j.answer;h+=esc(main.trim());
 if(j.explainer){h+='<div class="card"><h3>Payout breakdown</h3>'+j.explainer.split("\\n").map(l=>'<div class="row">'+esc(l.replace(/^- /,""))+'</div>').join("")+'</div>'}
 if(j.checklist){h+='<div class="card"><h3>Documents checklist</h3>'+j.checklist.map(d=>'<div class="row"><span class="tick'+(d.needed==="yes"?"":" maybe")+'"></span><span><b>'+esc(d.document)+'</b><br>'+esc(d.needed==="yes"?d.when:"If it applies: "+d.when.toLowerCase())+'</span></div>').join("")+'</div>'}
 if(j.sources&&j.sources.length)h+='<div class="srcs">'+j.sources.map(s=>'<span class="src">'+esc(s)+'</span>').join("")+'</div>';t.querySelector(".bubble").innerHTML=h;t.scrollIntoView({behavior:"smooth",block:"end"});
-if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(j.answer.split("How we got there")[0]);u.lang="en-IN";speechSynthesis.cancel();speechSynthesis.speak(u)}}
-catch(e){t.querySelector(".bubble").textContent="Sorry, the assistant could not be reached. Please try again."}}
+if(talk&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(j.answer.split("How we got there")[0]);u.lang="en-IN";speechSynthesis.cancel();speechSynthesis.speak(u)}}
 $("send").onclick=go;$("q").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();go()}});
 $("mic").onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert("Voice input works in Chrome or Edge.");return}const r=new R();r.lang="en-IN";$("mic").classList.add("on");r.onresult=e=>{$("q").value=e.results[0][0].transcript;go()};r.onend=()=>$("mic").classList.remove("on");r.start()};
+let room=null;const live=$("live");
+fetch("/livekit/config").then(r=>r.json()).then(c=>{if(c.enabled)live.style.display=""}).catch(()=>{});
+function loadLK(){return window.LivekitClient?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js";s.onload=ok;s.onerror=()=>no(new Error("could not load LiveKit"));document.head.appendChild(s)})}
+live.onclick=async()=>{if(room){room.disconnect();return}
+live.disabled=true;live.textContent="Connecting...";
+try{await loadLK();const r=await fetch("/livekit/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:{id:$("uid").value,role:$("role").value}})});const c=await r.json();if(!r.ok)throw new Error(c.detail||"no ticket");
+const L=window.LivekitClient;room=new L.Room();
+room.registerTextStreamHandler("lanesure.answer",async reader=>{const j=JSON.parse(await reader.readAll());add("me",esc(j.question||""));show(j,add("bot",""),!j.spoken)});
+room.on(L.RoomEvent.TrackSubscribed,track=>{if(track.kind==="audio"){const el=track.attach();el.style.display="none";document.body.appendChild(el)}});
+room.on(L.RoomEvent.Disconnected,()=>{room=null;live.classList.remove("on");live.textContent="Talk live";add("bot","Live voice ended.")});
+await room.connect(c.url,c.token);await room.localParticipant.setMicrophoneEnabled(true);
+live.classList.add("on");live.textContent="End live";add("bot","You're live. Ask your question out loud and I'll answer here.")}
+catch(e){if(room){room.disconnect()}room=null;live.textContent="Talk live";add("bot","Live voice could not start: "+esc(e.message||e)+". You can still type or use the mic.")}
+finally{live.disabled=false}};
 </script></body></html>"""
 
 try:
@@ -2376,6 +2392,138 @@ try:
 except ImportError:  # the module still works without FastAPI, e.g. for offline evaluation
     app = None
 
+# FIX-17 live voice through LiveKit (optional) ------------------------------------------------------------------
+# The browser joins a LiveKit room, a LiveKit Agents worker in this same process listens, turns speech into
+# text, and answers with handle(), the same function behind /ask. Nothing here runs unless LIVEKIT_URL,
+# LIVEKIT_API_KEY and LIVEKIT_API_SECRET are set; without them the page hides the Talk live button.
+LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "").strip()
+LIVEKIT_KEY = os.environ.get("LIVEKIT_API_KEY", "").strip()
+LIVEKIT_SECRET = os.environ.get("LIVEKIT_API_SECRET", "").strip()
+VOICE_AGENT = "lanesure-voice"
+VOICE_STT = os.environ.get("VOICE_STT", "").strip()   # "groq" (Whisper), or a LiveKit Inference model id
+VOICE_TTS = os.environ.get("VOICE_TTS", "browser").strip()   # "browser", "groq", or a LiveKit Inference model id
+
+
+def livekit_ready():
+    return bool(LIVEKIT_URL and LIVEKIT_KEY and LIVEKIT_SECRET)
+
+
+def voice_token(user):
+    """A one-room ticket for the browser. The room asks for our agent, which gets the user's id and role."""
+    from livekit import api
+    import secrets
+    role = user.get("role") if user.get("role") in ("customer", "claims_executive", "claims_manager") else "customer"
+    uid = re.sub(r"[^A-Za-z0-9_-]", "", str(user.get("id", "")))[:40] or "guest"
+    room = f"lanesure-{uid}-{secrets.token_hex(4)}"
+    dispatch = api.RoomAgentDispatch(agent_name=VOICE_AGENT, metadata=json.dumps({"id": uid, "role": role}))
+    token = (api.AccessToken(LIVEKIT_KEY, LIVEKIT_SECRET).with_identity(f"{uid}-{secrets.token_hex(3)}").with_name(uid)
+             .with_grants(api.VideoGrants(room_join=True, room=room, can_publish=True, can_subscribe=True, can_publish_data=True))
+             .with_room_config(api.RoomConfiguration(agents=[dispatch])).with_ttl(timedelta(minutes=30)).to_jwt())
+    return {"url": LIVEKIT_URL, "token": token, "room": room}
+
+
+def spoken(text):
+    """What gets read aloud: the answer without the long "How we got there" part."""
+    return (text or "").split("How we got there")[0].strip()
+
+
+def voice_stt():
+    choice = VOICE_STT or ("groq" if os.environ.get("GROQ_API_KEY") else "assemblyai/universal-streaming-multilingual")
+    if choice == "groq":
+        from livekit.plugins import groq
+        return groq.STT(model="whisper-large-v3-turbo", detect_language=True)   # Hindi, Marathi and others too
+    return choice   # a LiveKit Inference model, paid from the LiveKit Cloud account's included credits
+
+
+def voice_tts():
+    if VOICE_TTS in ("", "browser"):
+        return None   # the page speaks the answer with the browser's own voice
+    if VOICE_TTS == "groq":
+        from livekit.plugins import groq
+        return groq.TTS()
+    return VOICE_TTS
+
+
+def build_voice_server():
+    from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, StopResponse
+    from livekit.plugins import silero
+
+    class ClaimsVoice(Agent):
+        def __init__(self, user, room, speaks):
+            super().__init__(instructions="LaneSure claims assistant. Answers come from handle(), not from a model.")
+            self.user, self.room, self.speaks = user, room, speaks
+
+        async def send(self, payload):
+            await self.room.local_participant.send_text(json.dumps(payload, ensure_ascii=False), topic="lanesure.answer", compress=False)
+
+        async def on_user_turn_completed(self, turn_ctx, new_message):
+            question = (new_message.text_content or "").strip()
+            if question:
+                resp = await asyncio.to_thread(handle, question, self.user, self.room.name)
+                await self.send({"question": question, "spoken": self.speaks, **resp})
+                if self.speaks:
+                    self.session.say(spoken(resp.get("answer")), add_to_chat_ctx=False)
+            raise StopResponse()   # no model reply: the answer above is the reply
+
+    build_voice_server.agent_class = ClaimsVoice   # kept for the offline test in eval/voice_test.py
+    def prewarm(proc: JobProcess):
+        proc.userdata["vad"] = silero.VAD.load()
+
+    server = AgentServer(job_executor_type=JobExecutorType.THREAD, num_idle_processes=0, port=0, setup_fnc=prewarm,
+                         ws_url=LIVEKIT_URL, api_key=LIVEKIT_KEY, api_secret=LIVEKIT_SECRET)
+
+    @server.rtc_session(agent_name=VOICE_AGENT)
+    async def entry(ctx: JobContext):
+        await ctx.connect()
+        try:
+            user = json.loads(ctx.job.metadata or "{}")
+        except ValueError:
+            user = {}
+        user = {"id": str(user.get("id", "")), "role": user.get("role", "customer")}
+        tts = voice_tts()
+        session = AgentSession(stt=voice_stt(), vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
+                               **({"tts": tts} if tts else {}))
+        agent = ClaimsVoice(user, ctx.room, speaks=tts is not None)
+        from livekit.agents import room_io
+        await session.start(agent=agent, room=ctx.room,
+                            room_options=room_io.RoomOptions(audio_output=tts is not None, delete_room_on_close=True))
+    return server
+
+
+def start_voice_worker():
+    """Runs the LiveKit worker on its own thread, next to the web server, so one free Render service is enough."""
+    if not livekit_ready():
+        return None
+    import threading
+    from livekit.plugins import groq, silero   # noqa: F401  LiveKit plugins must load on the main thread
+
+    def run():
+        try:
+            asyncio.run(build_voice_server().run())
+        except Exception as e:   # voice is extra: a LiveKit problem must never stop /ask
+            print("live voice worker stopped:", e, file=sys.stderr)
+    th = threading.Thread(target=run, name="livekit-voice", daemon=True)
+    th.start()
+    return th
+
+
+if app is not None:
+    from fastapi import HTTPException
+
+    class VoiceUser(BaseModel):
+        user: User
+
+    @app.get("/livekit/config")
+    def livekit_config():
+        return {"enabled": livekit_ready()}
+
+    @app.post("/livekit/token")
+    def livekit_token(req: VoiceUser):
+        if not livekit_ready():
+            raise HTTPException(503, "Live voice is not set up on this server.")
+        return voice_token({"id": req.user.id, "role": req.user.role})
+
+
 if __name__ == "__main__" and "--ingest" in sys.argv:
     ingest(force=True)
     print("ingest cache written to", CACHE_DIR)
@@ -2385,4 +2533,5 @@ build_kb(ingest())
 
 if __name__ == "__main__":
     import uvicorn
+    start_voice_worker()   # FIX-17, does nothing without LiveKit keys
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))

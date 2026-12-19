@@ -32,6 +32,7 @@ Both show as cards on the web page, and the page's "What I can do" panel has qui
 - **Payout explainer.** Most claim complaints come from customers who don't understand why they were paid less than the garage bill. Every payout answer carries a breakdown card (also the `explainer` field): each part with its depreciation rate and why, labour, consumables, deductibles and any total-loss rule, each with its clause. It reuses the calculator, so it is exact and costs nothing extra. Fewer "why was I paid less" calls.
 - **Missing-documents checklist.** "Which documents do I still need for claim CL-26-0001231?" returns a checklist card worked out from the manual's Annexure A and the claim itself: claim type, cashless or reimbursement, amount above ₹1,00,000 for KYC, Engine Protect, total loss, physical survey, and whether a relief circular covers the city. Fewer back-and-forth calls, faster settlement.
 - **Any language.** Questions in Hindi, Marathi, Tamil, Bengali and other Indian scripts are translated to English, answered from the data, and translated back; the value and the sources never pass through the model, and a translation that drops a number is thrown away. Hinglish works with no key. Full translation uses the free model key (`OPENROUTER_API_KEY` or `GROQ_API_KEY`) if it is set on the server; without one, a small built-in word list still handles common Hindi and Marathi questions.
+- **Live voice with LiveKit.** A **Talk live** button lets a customer just speak: the browser joins a LiveKit room, a LiveKit Agents worker inside the same app hears the question (Groq Whisper, which also understands Hindi, Marathi and other languages), answers with the same logic as `/ask`, and the answer card and spoken reply come back at once. It works in every modern browser, unlike the plain mic button, which needs Chrome or Edge. The button only shows once the LiveKit keys are set (see "Turn on live voice" below); without them the page works as before.
 - **Overview.** "How will you help me?" or "What is this platform?" gets a short intro for the asker's role with example questions, and "hi" gets a friendly reply.
 
 ## How it works
@@ -110,9 +111,30 @@ python tools/runner.py --url LIVE_URL/ask --questions scenarios/questions.jsonl 
 python tools/score.py --scorecard SCORECARD.md
 ```
 
+## Turn on live voice (LiveKit, free)
+
+The app works without this. These steps add the **Talk live** button. Render's free plan can't host a LiveKit server itself, so the voice goes through LiveKit Cloud's free plan, and the voice worker runs inside the same Render web service (no second service needed).
+
+1. **LiveKit keys.** Sign up at cloud.livekit.io (free plan), create a project, then open **Settings → API keys** and create a key. Copy three things: the project URL (starts with `wss://` and ends with `.livekit.cloud`), the API key and the API secret.
+2. **Groq key for speech-to-text.** Sign up at console.groq.com (free), open **API Keys** and create one. Whisper on Groq turns the speech into text, in English, Hindi, Marathi and other languages. Without it, the app tries LiveKit Cloud's own speech service instead, which uses your LiveKit account's credits.
+3. **Paste them into Render.** Open your service on render.com, go to **Environment**, click **Add Environment Variable** for each of these, then **Save, rebuild, and deploy**:
+
+   | Key | Value |
+   |---|---|
+   | `LIVEKIT_URL` | the `wss://...livekit.cloud` URL |
+   | `LIVEKIT_API_KEY` | the API key |
+   | `LIVEKIT_API_SECRET` | the API secret |
+   | `GROQ_API_KEY` | the Groq key |
+
+4. Open the live link. A green **Talk live** button appears next to **Ask**. Press it, allow the microphone, and ask your question out loud. Press **End live** to stop.
+
+Optional settings: `VOICE_TTS` picks the voice that reads answers out. `browser` (the default) uses the device's own voice, which is free and also reads Hindi. `groq` uses Groq's Orpheus voice (English only), and a LiveKit Inference name such as `cartesia/sonic-3` uses LiveKit Cloud. `VOICE_STT` can force `groq` or a LiveKit Inference speech model. A free Render service sleeps when idle, so after a pause open the page first and wait a few seconds before pressing **Talk live**.
+
+How it fits together: the page asks `POST /livekit/token` for a one-room ticket, which also asks for the `lanesure-voice` agent and carries the user's id and role. The worker (FIX-17 in `app/app.py`) joins, listens with Silero voice detection and Whisper, calls `handle()` (the function behind `/ask`) for each question, and sends the full answer back on the `lanesure.answer` channel, so the page shows the same cards. `python eval/voice_test.py` checks this offline.
+
 ## Built with
 
-Python, FastAPI, SQLite (read-only), PyMuPDF and pypdf (PDFs, tables, passwords), RapidOCR and Tesseract (scans and images), pocketsphinx (optional offline speech-to-text, `pip install pocketsphinx`, only needed to re-transcribe a new recording; Groq Whisper when a key is set), openpyxl with a small formula evaluator (Excel), rank-bm25 plus a character n-gram vector with reciprocal rank fusion (retrieval), and the browser's Web Speech API for voice in and out. Built with help from Claude as an AI coding assistant.
+Python, FastAPI, SQLite (read-only), PyMuPDF and pypdf (PDFs, tables, passwords), RapidOCR and Tesseract (scans and images), pocketsphinx (optional offline speech-to-text, `pip install pocketsphinx`, only needed to re-transcribe a new recording; Groq Whisper when a key is set), openpyxl with a small formula evaluator (Excel), rank-bm25 plus a character n-gram vector with reciprocal rank fusion (retrieval), the browser's Web Speech API for the mic button, and LiveKit (open source: LiveKit Agents, the Silero voice detector and the `livekit-client` browser library) with Groq Whisper for live voice. Built with help from Claude as an AI coding assistant.
 
 ---
 

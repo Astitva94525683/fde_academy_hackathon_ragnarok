@@ -45,3 +45,9 @@
 - **Chosen because:** the checklist is built from Annexure A of the manual plus the claim's own record, so it needs no new data and stays right when the annexure changes. For languages, the model only translates the question in and the answer out; the value and sources are computed in English from the data, and a translation that loses a number, amount or claim number is discarded. Without a key, Hinglish and a built-in Hindi and Marathi word list still work.
 - **Trade-off:** the claims database doesn't record which documents have arrived, so the checklist lists what a claim needs rather than what is missing; full translation needs a free model key on the server.
 - **Revisit when:** the claims system records received documents; the checklist would then tick them off.
+
+## Decision 8 (voice): live voice through LiveKit, inside the same web service
+- **Context:** the mic button used the browser's own speech recognition, which works only in Chrome and Edge. LiveKit is the open-source real-time voice framework, and Ak asked to use it.
+- **Chosen because:** the browser joins a LiveKit Cloud room (free plan), and a LiveKit Agents worker runs on a thread inside the app, so one free Render service is enough and the voice path calls `handle()` directly, the same function as `/ask`, with no second copy of the logic. Groq Whisper does speech-to-text on its free tier and also understands Hindi and Marathi. The answer goes back as a text stream, so the page shows the same cards, and the browser reads it out by default.
+- **Trade-off:** it needs three LiveKit values and a Groq key on the server; without them the Talk live button stays hidden and the plain mic button still works. Render can't host a LiveKit server itself (it needs UDP ports). The voice packages add about 150 MB of memory once turned on.
+- **Revisit when:** a paid plan allows a separate worker service, or LiveKit's own speech service is cheaper than Groq at volume.

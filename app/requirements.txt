@@ -8,3 +8,8 @@ rank-bm25
 openpyxl
 rapidocr-onnxruntime
 openai
+# live voice (FIX-17); only used when the LiveKit keys are set
+livekit-agents==1.9.6
+livekit-plugins-groq==1.9.6
+livekit-plugins-silero==1.9.6
+livekit-api==2.0.1
