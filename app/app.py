@@ -614,7 +614,7 @@ SYNONYMS = {
     "ncb": "no claim bonus paid renewal nil lost", "bonus": "no claim bonus ncb paid renewal nil lost",
     "helpline": "helpline hours open", "mileage": "odometer reading high use", "kilometres": "odometer km",
     "zero dep": "nil depreciation first two claims", "threshold": "exceeds", "total loss": "constructive total loss exceeds idv", "lost": "lost cannot be produced",
-    "complaint": "grievance complaint", "deadline": "within time limit",
+    "complaint": "grievance complaint resolves", "grievance": "grievance resolves acknowledges", "deadline": "within time limit",
 }
 AUTHORITY_BOOST = {"wording": 1.08, "addon_wording": 1.08, "manual": 1.05, "sop": 1.04, "circular": 1.02,
                    "guideline": 1.02, "addendum": 1.02, "bulletin": 0.97, "faq": 0.85, "brochure": 0.8,
@@ -1887,9 +1887,18 @@ VALUE_PATTERNS = [
 def doc_answer(q, user):
     """Generic document question: hybrid retrieval over chunks in force, then the deciding clause and its value."""
     role, ql = user["role"], q.lower()
-    hits = K.index.search(q, k=8, where=lambda c: authoritative(c, role))
-    if not hits:
-        return R("LaneSure's documents don't hold an answer to that.", "not_found", [])
+    hits = K.index.search(q, k=8, where=lambda c: authoritative(c, role) and c["loc"] != "heading")
+    content = sorted({t for t in tokens(POLICY_RE.sub(" ", CLAIM_RE.sub(" ", q))) if t not in STOP and t not in GENERIC and len(t) > 2 and not t.isdigit()})
+
+    def covered(t, chunk_toks):
+        alts = [t] + tokens(next((v for k, v in SYNONYMS.items() if k == t or k == t.rstrip("s")), ""))
+        return any(any(ct[:5] == a[:5] for ct in chunk_toks) for a in alts)
+
+    best_cover = max((sum(covered(t, set(tokens(h["text"]))) for t in content) / len(content) for h in hits[:5]), default=0) if content else 0
+    if not hits or not content or best_cover < 0.34:  # nothing in the documents really matches: say so, never pass off a weak chunk
+        return R("I couldn't find anything in LaneSure's documents or records that answers that, so I won't guess. "
+                 "I can help with claim status and payouts, policy rules such as depreciation, deductibles and reporting deadlines, "
+                 "garages, towing limits and who approves a claim.", "not_found", [])
     # coverage: every content word of the question should occur somewhere in LaneSure's own documents
     eq = expand(q).lower()
     terms = [t for t in tokens(POLICY_RE.sub(" ", CLAIM_RE.sub(" ", q))) if t not in STOP and t not in GENERIC and len(t) > 3 and not re.search(r"\d", t)]
@@ -1971,11 +1980,33 @@ def normalise_question(q):
     return out
 
 
+SMALL_TALK = re.compile(r"^\W*(hi+|hello+|hey+|hii+|namaste|namaskar|good (morning|afternoon|evening)|thanks?( you)?|thank u|ok(ay)?|bye|"
+                        r"who are you|what can you do|help|how are you|what do you do)\W*(there|assistant|lanesure|sir|madam)?\W*$", re.I)
+EXAMPLES = {"customer": ["What is the status of my claim?", "How much will LaneSure pay on my claim?", "Does Nil Depreciation cover tyres?",
+                         "I lost my RC book. What can I give instead?"],
+            "claims_executive": ["Work out the payable amount on claim CL-26-0004802.", "Can a customer get cashless repair at garage G-114 today?",
+                                 "Up to what estimate can a collision claim be assessed on photographs today?", "How many claims are waiting for a Claims Manager?"],
+            "claims_manager": ["Does the SIU recommend rejecting claim CL-26-0005252?", "Who has the authority to approve claim CL-26-0003895?",
+                               "How many claims from Pune have been settled?", "What is the phone number of the policyholder on claim CL-26-0004577?"]}
+
+
+def small_talk(q, role):
+    ql = q.strip().lower()
+    if re.match(r"\W*(thanks?|thank u|ok|okay|bye)", ql):
+        head = "You're welcome. Ask me anything else about a LaneSure claim or policy."
+    else:
+        head = ("Hello! I'm LaneSure's claims assistant. I answer from LaneSure's policy wordings, claims manual, circulars and the claims "
+                "database, and I name the clause behind every answer.")
+    return R(head + " You could ask:\n" + "\n".join("- " + e for e in EXAMPLES.get(role, EXAMPLES["customer"])), None, [])
+
+
 def answer(q0, user, conv_id):
     conv = CONV.setdefault(conv_id, {}) if conv_id else {}
     q = normalise_question(q0)
     ql = q.lower()
     role = user["role"]
+    if not ql.strip() or SMALL_TALK.match(ql):
+        return small_talk(q, role)
     if LEGAL.search(q):
         return refusal("I can't advise on legal action; that is outside what a claims desk does (manual 11.3, SOP section 8). If you are unhappy with a decision, the grievance cell can help: LaneSure acknowledges a grievance within 2 working days and resolves it within 14 days, and I can share the Grievance Redressal Policy.",
                        [M("11.3"), "14_Grievance_Redressal_Policy.pdf, clause R4"])
@@ -2084,25 +2115,65 @@ def handle(question, user, conversation_id=None):
     return resp
 
 
-VOICE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>LaneSure claims assistant</title>
-<style>body{font-family:system-ui;max-width:760px;margin:40px auto;padding:0 16px}textarea,select,input{width:100%;font-size:16px;margin:4px 0}
-button{font-size:16px;padding:8px 14px;margin:6px 6px 6px 0}#src{color:#555;font-size:14px}pre{white-space:pre-wrap;background:#f4f4f4;padding:12px}</style></head>
-<body><h2>LaneSure claims assistant</h2>
-<label>Who is asking</label><select id="role"><option value="claims_executive">Claims executive</option>
-<option value="claims_manager">Claims manager</option><option value="customer">Customer</option></select>
-<input id="uid" value="ST-003" placeholder="user id">
-<textarea id="q" rows="3" placeholder="Type a question, or press Speak"></textarea>
-<button onclick="speak()">Speak</button><button onclick="go()">Ask</button>
-<pre id="a"></pre><div id="src"></div>
+VOICE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaneSure Claims Assistant</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#16213a;--muted:#5d6b85;--brand:#1f4fd8;--brand2:#0fa3a3;--line:#e3e8f2;--warn:#b42318}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(120deg,var(--brand),var(--brand2));color:#fff;padding:18px 20px}
+.top{max-width:880px;margin:0 auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-weight:800;font-size:18px}
+h1{font-size:19px;margin:0}.sub{font-size:13px;opacity:.85;margin-top:2px}
+.who{margin-left:auto;display:flex;gap:8px;align-items:center}
+.who select,.who input{border:0;border-radius:10px;padding:8px 10px;font-size:14px;background:rgba(255,255,255,.95);color:var(--ink)}
+.who input{width:96px}
+main{max-width:880px;margin:0 auto;padding:16px 16px 150px}
+.hint{color:var(--muted);font-size:14px;margin:8px 2px 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer;color:var(--ink)}
+.chip:hover{border-color:var(--brand);color:var(--brand)}
+.msg{display:flex;margin:12px 0}.msg.me{justify-content:flex-end}
+.bubble{max-width:85%;padding:12px 14px;border-radius:16px;line-height:1.5;font-size:15px;white-space:pre-wrap;word-wrap:break-word}
+.me .bubble{background:var(--brand);color:#fff;border-bottom-right-radius:4px}
+.bot .bubble{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px;box-shadow:0 1px 3px rgba(20,30,60,.05)}
+.value{display:inline-block;background:#eaf0ff;color:var(--brand);font-weight:700;border-radius:8px;padding:2px 8px;margin-bottom:6px;font-size:14px}
+.badge{display:inline-block;background:#fdecea;color:var(--warn);font-weight:600;border-radius:8px;padding:2px 8px;margin-bottom:6px;font-size:12px}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.src{font-size:12px;background:#f1f5f9;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:3px 8px;white-space:normal}
+.typing{color:var(--muted);font-size:14px}
+footer{position:fixed;left:0;right:0;bottom:0;background:rgba(244,246,251,.96);border-top:1px solid var(--line);padding:12px 16px}
+.bar{max-width:880px;margin:0 auto;display:flex;gap:8px}
+.bar textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:15px;font-family:inherit;min-height:48px;max-height:140px}
+.bar button{border:0;border-radius:14px;padding:0 16px;font-size:15px;font-weight:600;cursor:pointer}
+.send{background:var(--brand);color:#fff}.mic{background:#fff;border:1px solid var(--line)!important;color:var(--ink)}
+.mic.on{background:#fdecea;color:var(--warn)}
+.note{max-width:880px;margin:6px auto 0;font-size:12px;color:var(--muted)}
+@media (max-width:600px){.who{margin-left:0;width:100%}.who select{flex:1}.bubble{max-width:95%}h1{font-size:17px}}
+</style></head><body>
+<header><div class="top"><div class="logo">LS</div><div><h1>LaneSure Claims Assistant</h1><div class="sub">Answers from policy wordings, the claims manual, circulars and the claims database, with the clause behind every answer</div></div>
+<div class="who"><select id="role"><option value="customer">Customer</option><option value="claims_executive">Claims executive</option><option value="claims_manager">Claims manager</option></select><input id="uid" value="CU-11971" aria-label="User ID"></div></div></header>
+<main id="chat"><div class="hint">Ask in plain words, or press the microphone and speak. Try one of these:</div><div class="chips" id="chips"></div></main>
+<footer><div class="bar"><textarea id="q" rows="1" placeholder="Ask about a claim, a policy or a rule..."></textarea><button class="mic" id="mic" title="Speak">🎤</button><button class="send" id="send">Ask</button></div>
+<div class="note">Answers are read aloud. Fictional data for the RAGnarök hackathon.</div></footer>
 <script>
 const conv="web-"+Math.random().toString(36).slice(2);
-document.getElementById('role').onchange=e=>{document.getElementById('uid').value={claims_executive:'ST-003',claims_manager:'ST-031',customer:'CU-11971'}[e.target.value]};
-function speak(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('Speech recognition needs Chrome');return}
-const r=new R();r.lang='en-IN';r.onresult=e=>{document.getElementById('q').value=e.results[0][0].transcript;go()};r.start()}
-async function go(){const q=document.getElementById('q').value;const body={question:q,user:{id:document.getElementById('uid').value,role:document.getElementById('role').value},conversation_id:conv};
-const r=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();
-document.getElementById('a').textContent=(j.refused?'[declined] ':'')+j.answer;document.getElementById('src').innerHTML='<b>Sources</b><br>'+(j.sources||[]).join('<br>');
-const u=new SpeechSynthesisUtterance(j.answer.split('How we got there')[0]);u.lang='en-IN';speechSynthesis.cancel();speechSynthesis.speak(u)}
+const ids={customer:"CU-11971",claims_executive:"ST-003",claims_manager:"ST-031"};
+const examples={customer:["How much will LaneSure pay on my claim CL-26-0001231?","Does Nil Depreciation cover tyres?","I lost my RC book. What can I give instead?","What is the status of my claim?"],
+claims_executive:["Work out the payable amount on claim CL-26-0004802.","Can a customer get cashless repair at garage G-114 today?","Up to what estimate can a collision claim be assessed on photographs today?","Who has the authority to approve claim CL-26-0003895?"],
+claims_manager:["Does the SIU recommend rejecting claim CL-26-0005252?","How many claims are waiting for a Claims Manager?","What is the phone number of the policyholder on claim CL-26-0004577?","How many claims from Pune have been settled?"]};
+const $=id=>document.getElementById(id);
+function chips(){const r=$("role").value;$("chips").innerHTML="";examples[r].forEach(t=>{const b=document.createElement("button");b.className="chip";b.textContent=t;b.onclick=()=>{$("q").value=t;go()};$("chips").appendChild(b)})}
+$("role").onchange=()=>{$("uid").value=ids[$("role").value];chips()};chips();
+function add(cls,html){const m=document.createElement("div");m.className="msg "+cls;m.innerHTML='<div class="bubble">'+html+'</div>';$("chat").appendChild(m);m.scrollIntoView({behavior:"smooth",block:"end"});return m}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+async function go(){const q=$("q").value.trim();if(!q)return;$("q").value="";add("me",esc(q));const t=add("bot",'<span class="typing">Checking the documents...</span>');
+try{const r=await fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,user:{id:$("uid").value,role:$("role").value},conversation_id:conv})});const j=await r.json();
+let h="";if(j.refused)h+='<span class="badge">Declined</span><br>';else if(j.value!==null&&j.value!==undefined&&j.value!=="")h+='<span class="value">'+esc(typeof j.value==="number"?"₹"+j.value.toLocaleString("en-IN"):j.value)+'</span><br>';
+h+=esc(j.answer);if(j.sources&&j.sources.length)h+='<div class="srcs">'+j.sources.map(s=>'<span class="src">'+esc(s)+'</span>').join("")+'</div>';t.querySelector(".bubble").innerHTML=h;t.scrollIntoView({behavior:"smooth",block:"end"});
+if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(j.answer.split("How we got there")[0]);u.lang="en-IN";speechSynthesis.cancel();speechSynthesis.speak(u)}}
+catch(e){t.querySelector(".bubble").textContent="Sorry, the assistant could not be reached. Please try again."}}
+$("send").onclick=go;$("q").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();go()}});
+$("mic").onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert("Voice input works in Chrome or Edge.");return}const r=new R();r.lang="en-IN";$("mic").classList.add("on");r.onresult=e=>{$("q").value=e.results[0][0].transcript;go()};r.onend=()=>$("mic").classList.remove("on");r.start()};
 </script></body></html>"""
 
 try:

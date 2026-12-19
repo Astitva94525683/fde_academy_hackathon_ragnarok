@@ -6,7 +6,7 @@ An assistant for LaneSure's own-damage claims desk: customers and staff ask in p
 
 | | |
 |---|---|
-| Live assistant | LIVE_URL/ask (add your link after deploying, see Deploy below). Try it at LIVE_URL/docs; the voice page is LIVE_URL/ |
+| Live assistant | [https://fde-academy-hackathon-ragnarok-9kbp.onrender.com](https://fde-academy-hackathon-ragnarok-9kbp.onrender.com) (chat and voice page). The API is https://fde-academy-hackathon-ragnarok-9kbp.onrender.com/ask and you can try it at https://fde-academy-hackathon-ragnarok-9kbp.onrender.com/docs. It runs on Render's free plan, so the first question after an idle spell can take up to a minute. |
 | Video walkthrough | [add your video link] |
 | Team | Astitva Krishna (solo) |
 
